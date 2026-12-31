@@ -1,0 +1,6 @@
+{
+  "name": "Nyaya Prep",
+  "description": "Comprehensive judiciary exam preparation with offline bare acts, books, PYQs, mock test generator, analytics, current affairs, flashcards, study planner, video lectures, and AI legal tutors.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
