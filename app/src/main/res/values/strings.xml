@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Nyaya Prep</string>
+    <string name="tagline">Judicial Services Mastery</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_ai">AI Bench</string>
+    <string name="nav_practice">Practice</string>
+    <string name="nav_planner">Planner</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="cd_app_logo">Nyaya Prep scales of justice emblem</string>
+    <string name="cd_hero_banner">Grand judicial law library</string>
+    <string name="cd_auth_banner">Classical marble courthouse columns</string>
+    <string name="cd_ai_avatar">Nyaya AI legal scholar emblem</string>
+    <string name="cd_lecture_banner">Judge gavel and statute book on desk</string>
+    <string name="mic_permission_needed">Microphone permission is required for voice questions.</string>
+</resources>
