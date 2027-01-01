@@ -1,4 +1,3 @@
-
 name: Build Judiciary APK
 
 on:
@@ -21,7 +20,7 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-            - name: Install Gradle
+      - name: Install Gradle
         run: |
           wget https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
           unzip -q gradle-9.3.1-bin.zip
