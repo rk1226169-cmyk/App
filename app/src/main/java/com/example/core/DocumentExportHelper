@@ -1,0 +1,441 @@
+package com.example.core
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.example.data.local.ActSectionEntity
+import com.example.data.local.BareActEntity
+import com.example.data.local.CurrentAffairEntity
+import com.example.data.local.LectureEntity
+import com.example.data.local.PyqPaperEntity
+import com.example.data.local.PyqQuestionEntity
+import com.example.data.local.StudyBookEntity
+import com.example.data.remote.FlashcardRecord
+import com.example.data.remote.NoteRecord
+import com.example.data.remote.TestAttemptRecord
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+
+data class PdfSection(
+    val heading: String,
+    val body: String,
+    val highlight: String? = null
+)
+
+data class PdfExportPayload(
+    val fileName: String,
+    val title: String,
+    val subtitle: String,
+    val sections: List<PdfSection>
+)
+
+private const val PAGE_WIDTH = 595
+private const val PAGE_HEIGHT = 842
+private const val MARGIN_X = 42f
+private const val CONTENT_WIDTH = (PAGE_WIDTH - MARGIN_X * 2).toInt()
+private const val HEADER_HEIGHT = 88f
+private const val FOOTER_Y = PAGE_HEIGHT - 28f
+
+object PdfExportGenerator {
+
+    fun buildPdfBytes(payload: PdfExportPayload): ByteArray {
+        val document = PdfDocument()
+        val navyPaint = Paint().apply {
+            color = Color.parseColor("#14233C")
+            style = Paint.Style.FILL
+        }
+        val goldPaint = Paint().apply {
+            color = Color.parseColor("#B88928")
+            style = Paint.Style.FILL
+        }
+        val highlightBgPaint = Paint().apply {
+            color = Color.parseColor("#F5EBD1")
+            style = Paint.Style.FILL
+        }
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 18f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        }
+        val subtitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#E0BA63")
+            textSize = 10f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        val headingPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#14233C")
+            textSize = 12.5f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        }
+        val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#22262E")
+            textSize = 10.2f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        val highlightPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#4B3608")
+            textSize = 9.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.ITALIC)
+        }
+        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#6B7280")
+            textSize = 8.5f
+        }
+
+        var pageNumber = 1
+        var page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
+        var canvas = page.canvas
+
+        fun drawHeader(isFirstPage: Boolean) {
+            if (isFirstPage) {
+                canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), HEADER_HEIGHT, navyPaint)
+                canvas.drawRect(0f, HEADER_HEIGHT, PAGE_WIDTH.toFloat(), HEADER_HEIGHT + 4f, goldPaint)
+                val titleLayout = StaticLayout.Builder.obtain(
+                    payload.title,
+                    0,
+                    payload.title.length,
+                    titlePaint,
+                    CONTENT_WIDTH
+                ).setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setMaxLines(2)
+                    .build()
+                canvas.save()
+                canvas.translate(MARGIN_X, 20f)
+                titleLayout.draw(canvas)
+                canvas.restore()
+
+                canvas.drawText(
+                    payload.subtitle.take(95),
+                    MARGIN_X,
+                    HEADER_HEIGHT - 14f,
+                    subtitlePaint
+                )
+            } else {
+                canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 32f, navyPaint)
+                canvas.drawRect(0f, 32f, PAGE_WIDTH.toFloat(), 34.5f, goldPaint)
+                canvas.drawText(
+                    "NYAYA PREP  •  ${payload.title.take(65)}",
+                    MARGIN_X,
+                    20f,
+                    subtitlePaint
+                )
+            }
+        }
+
+        fun drawFooter() {
+            canvas.drawLine(MARGIN_X, FOOTER_Y - 12f, PAGE_WIDTH - MARGIN_X, FOOTER_Y - 12f, goldPaint)
+            canvas.drawText("Nyaya Prep • Judicial Services Study Edition", MARGIN_X, FOOTER_Y, footerPaint)
+            canvas.drawText("Page $pageNumber", PAGE_WIDTH - MARGIN_X - 36f, FOOTER_Y, footerPaint)
+        }
+
+        drawHeader(isFirstPage = true)
+        var y = HEADER_HEIGHT + 24f
+
+        fun newPage() {
+            drawFooter()
+            document.finishPage(page)
+            pageNumber++
+            page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
+            canvas = page.canvas
+            drawHeader(isFirstPage = false)
+            y = 54f
+        }
+
+        for (sec in payload.sections) {
+            val headingLayout = StaticLayout.Builder.obtain(
+                sec.heading,
+                0,
+                sec.heading.length,
+                headingPaint,
+                CONTENT_WIDTH
+            ).setLineSpacing(2f, 1f).build()
+
+            val bodyText = sec.body.ifBlank { " " }
+            val bodyLayout = StaticLayout.Builder.obtain(
+                bodyText,
+                0,
+                bodyText.length,
+                bodyPaint,
+                CONTENT_WIDTH
+            ).setLineSpacing(3.5f, 1f).build()
+
+            val highlightLayout = sec.highlight?.takeIf { it.isNotBlank() }?.let { hl ->
+                StaticLayout.Builder.obtain(
+                    hl,
+                    0,
+                    hl.length,
+                    highlightPaint,
+                    CONTENT_WIDTH - 16
+                ).setLineSpacing(2.5f, 1f).build()
+            }
+
+            val totalBlockHeight = headingLayout.height + 6f + bodyLayout.height +
+                (highlightLayout?.let { it.height + 18f } ?: 0f) + 18f
+
+            if (y + minOf(totalBlockHeight, 140f) > FOOTER_Y - 22f) {
+                newPage()
+            }
+
+            canvas.save()
+            canvas.translate(MARGIN_X, y)
+            headingLayout.draw(canvas)
+            canvas.restore()
+            y += headingLayout.height + 6f
+
+            // If body alone is very tall, paginate line by line safely
+            if (y + bodyLayout.height <= FOOTER_Y - 24f) {
+                canvas.save()
+                canvas.translate(MARGIN_X, y)
+                bodyLayout.draw(canvas)
+                canvas.restore()
+                y += bodyLayout.height + 8f
+            } else {
+                for (lineIdx in 0 until bodyLayout.lineCount) {
+                    val lineStart = bodyLayout.getLineStart(lineIdx)
+                    val lineEnd = bodyLayout.getLineEnd(lineIdx)
+                    val lineStr = bodyText.substring(lineStart, lineEnd).trimEnd('\n')
+                    val lineH = (bodyLayout.getLineBottom(lineIdx) - bodyLayout.getLineTop(lineIdx)).toFloat()
+                    if (y + lineH > FOOTER_Y - 24f) {
+                        newPage()
+                    }
+                    canvas.drawText(lineStr, MARGIN_X, y + lineH * 0.78f, bodyPaint)
+                    y += lineH
+                }
+                y += 8f
+            }
+
+            if (highlightLayout != null) {
+                val boxH = highlightLayout.height + 12f
+                if (y + boxH > FOOTER_Y - 22f) {
+                    newPage()
+                }
+                canvas.drawRect(MARGIN_X, y, MARGIN_X + CONTENT_WIDTH, y + boxH, highlightBgPaint)
+                canvas.drawRect(MARGIN_X, y, MARGIN_X + 3f, y + boxH, goldPaint)
+                canvas.save()
+                canvas.translate(MARGIN_X + 10f, y + 6f)
+                highlightLayout.draw(canvas)
+                canvas.restore()
+                y += boxH + 8f
+            }
+
+            y += 10f
+        }
+
+        drawFooter()
+        document.finishPage(page)
+
+        val out = ByteArrayOutputStream()
+        document.writeTo(out)
+        document.close()
+        return out.toByteArray()
+    }
+
+    suspend fun writeBytesToUri(context: Context, uri: Uri, bytes: ByteArray): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { stream ->
+                    stream.write(bytes)
+                    stream.flush()
+                } ?: return@withContext Result.failure(IllegalStateException("Unable to open destination file."))
+                Result.success(Unit)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    fun sanitizeFileName(raw: String): String {
+        val cleaned = raw
+            .replace(Regex("[^a-zA-Z0-9_\\- ]"), "")
+            .trim()
+            .replace(Regex("\\s+"), "_")
+            .take(48)
+            .ifBlank { "Nyaya_Study_Notes" }
+        return if (cleaned.endsWith(".pdf", ignoreCase = true)) cleaned else "$cleaned.pdf"
+    }
+
+    fun bareActPayload(act: BareActEntity, sections: List<ActSectionEntity>) = PdfExportPayload(
+        fileName = sanitizeFileName("BareAct_${act.shortTitle}"),
+        title = act.fullTitle,
+        subtitle = "${act.oldEquivalent}  •  ${act.totalSectionsLabel}  •  Offline Bare Act",
+        sections = sections.map { sec ->
+            PdfSection(
+                heading = "${sec.numberLabel}: ${sec.title}",
+                body = "Statutory Text:\n${sec.bareText}\n\nExplanation:\n${sec.explanation}\n\nLandmark Cases:\n${sec.landmarkCases}",
+                highlight = "Exam Tip: ${sec.examTip}"
+            )
+        }
+    )
+
+    fun bookPayload(book: StudyBookEntity) = PdfExportPayload(
+        fileName = sanitizeFileName("Book_${book.title}"),
+        title = book.title,
+        subtitle = "${book.author}  •  ${book.edition}  •  ${book.subject}",
+        sections = listOf(
+            PdfSection("Overview", book.summary)
+        ) + book.keyChapters.split("|").mapIndexed { idx, ch ->
+            PdfSection("Chapter ${idx + 1}", ch)
+        }
+    )
+
+    fun lecturePayload(lecture: LectureEntity) = PdfExportPayload(
+        fileName = sanitizeFileName("Lecture_${lecture.title}"),
+        title = lecture.title,
+        subtitle = "${lecture.instructor}  •  ${lecture.subject}  •  ${lecture.durationLabel}",
+        sections = listOf(
+            PdfSection("Session Overview", lecture.description),
+            PdfSection(
+                "Chapters",
+                lecture.chaptersDelimited.split(";;").joinToString("\n") { row ->
+                    val parts = row.split("|")
+                    if (parts.size == 2) "${parts[0]}  —  ${parts[1]}" else row
+                }
+            ),
+            PdfSection("Full Transcript", lecture.transcript)
+        )
+    )
+
+    fun pyqPayload(paper: PyqPaperEntity, questions: List<PyqQuestionEntity>) = PdfExportPayload(
+        fileName = sanitizeFileName("PYQ_${paper.title}"),
+        title = paper.title,
+        subtitle = "${paper.examName} (${paper.year})  •  ${paper.subject}  •  ${paper.durationMinutes} min",
+        sections = questions.mapIndexed { idx, q ->
+            val labels = listOf("A", "B", "C", "D")
+            val opts = listOf(q.optionA, q.optionB, q.optionC, q.optionD)
+                .mapIndexed { i, opt -> "${labels[i]}. $opt" }
+                .joinToString("\n")
+            PdfSection(
+                heading = "Q${idx + 1}. ${q.prompt}",
+                body = opts,
+                highlight = "Answer: ${labels.getOrElse(q.correctIndex) { "A" }}  (${q.citation}) — ${q.explanation}"
+            )
+        }
+    )
+
+    fun notePayload(note: NoteRecord) = PdfExportPayload(
+        fileName = sanitizeFileName("Note_${note.title}"),
+        title = note.title,
+        subtitle = "${note.subject}  •  ${note.citation.ifBlank { "Revision Note" }}",
+        sections = listOf(
+            PdfSection(note.subject, note.content, note.citation.takeIf { it.isNotBlank() })
+        )
+    )
+
+    fun allNotesPayload(notes: List<NoteRecord>) = PdfExportPayload(
+        fileName = "NyayaPrep_My_Notes.pdf",
+        title = "My Judiciary Study Notes",
+        subtitle = "${notes.size} saved revision notes exported from Nyaya Prep",
+        sections = notes.map { note ->
+            PdfSection(
+                heading = "${note.title} (${note.subject})",
+                body = note.content,
+                highlight = note.citation.takeIf { it.isNotBlank() }?.let { "Citation: $it" }
+            )
+        }
+    )
+
+    fun flashcardsPayload(cards: List<FlashcardRecord>) = PdfExportPayload(
+        fileName = "NyayaPrep_Flashcards.pdf",
+        title = "Active Recall Flashcards",
+        subtitle = "${cards.size} cards exported for quick offline revision",
+        sections = cards.mapIndexed { idx, card ->
+            val mastery = when (card.masteryLevel) {
+                2L -> "Mastered"
+                1L -> "Good"
+                else -> "Learning"
+            }
+            PdfSection(
+                heading = "${idx + 1}. [${card.subject}] ${card.front}",
+                body = "Answer: ${card.back}",
+                highlight = "Status: $mastery  •  Reviewed ${card.reviewCount}x  •  ${card.citation}"
+            )
+        }
+    )
+
+    fun affairPayload(affair: CurrentAffairEntity) = PdfExportPayload(
+        fileName = sanitizeFileName("CurrentAffairs_${affair.id}"),
+        title = affair.headline,
+        subtitle = "${affair.category}  •  ${affair.dateLabel}  •  ${affair.readMinutes} min read",
+        sections = listOf(
+            PdfSection("Legal Briefing", affair.summary, affair.keyTakeaway),
+            PdfSection("Related Provisions", affair.relatedProvisions)
+        )
+    )
+
+    fun analyticsPayload(attempts: List<TestAttemptRecord>): PdfExportPayload {
+        val totalQ = attempts.sumOf { it.totalQuestions }
+        val totalC = attempts.sumOf { it.correctCount }
+        val avg = if (totalQ > 0) (totalC * 100) / totalQ else 0
+        val bySubject = attempts.groupBy { it.subject }
+            .map { (subj, list) ->
+                val tq = list.sumOf { it.totalQuestions }
+                val tc = list.sumOf { it.correctCount }
+                val pct = if (tq > 0) (tc * 100) / tq else 0
+                "$subj: $pct% ($tc/$tq)"
+            }.joinToString("\n")
+        return PdfExportPayload(
+            fileName = "NyayaPrep_Performance_Report.pdf",
+            title = "Performance Analytics Report",
+            subtitle = "${attempts.size} completed tests  •  Overall Accuracy: $avg%",
+            sections = listOf(
+                PdfSection("Subject Mastery", bySubject.ifBlank { "No subject breakdown yet." })
+            ) + attempts.map { att ->
+                PdfSection(
+                    heading = att.paperTitle,
+                    body = "Subject: ${att.subject}  •  Mode: ${if (att.mode == "ai_mock") "AI Mock" else "PYQ"}  •  Time: ${att.timeSpentSeconds}s",
+                    highlight = "Score: ${att.correctCount}/${att.totalQuestions} (${att.accuracyPercent}%)"
+                )
+            }
+        )
+    }
+}
+
+@Composable
+fun rememberPdfDownloader(onStatus: (String) -> Unit): (PdfExportPayload) -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingPayload by remember { mutableStateOf<PdfExportPayload?>(null) }
+
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        val payload = pendingPayload
+        pendingPayload = null
+        if (uri != null && payload != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.Default) {
+                    val bytes = PdfExportGenerator.buildPdfBytes(payload)
+                    PdfExportGenerator.writeBytesToUri(context, uri, bytes)
+                }
+                result.onSuccess {
+                    onStatus("Downloaded ${payload.fileName}")
+                }.onFailure { err ->
+                    onStatus(err.localizedMessage ?: "Failed to save PDF.")
+                }
+            }
+        }
+    }
+
+    return remember(launcher) {
+        { payload: PdfExportPayload ->
+            pendingPayload = payload
+            launcher.launch(payload.fileName)
+        }
+    }
+}
