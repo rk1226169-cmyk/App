@@ -1,0 +1,108 @@
+{
+  "entities": {
+    "NoteRecord": {
+      "title": "NoteRecord",
+      "description": "User-authored or AI-generated judiciary study note stored per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Concise note title (1-160 chars)." },
+        "subject": { "type": "string", "description": "Legal subject label (1-60 chars)." },
+        "content": { "type": "string", "description": "Full note body (1-12000 chars)." },
+        "citation": { "type": "string", "description": "Bare act section or case citation (0-200 chars)." },
+        "source": { "type": "string", "enum": ["manual", "ai_notes", "ai_teacher", "ai_solver"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "subject", "content", "citation", "source", "createdAt", "updatedAt"]
+    },
+    "FlashcardRecord": {
+      "title": "FlashcardRecord",
+      "description": "Revision flashcard with mastery tracking and review counter.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "subject": { "type": "string", "description": "Legal subject (1-60 chars)." },
+        "front": { "type": "string", "description": "Question prompt (1-600 chars)." },
+        "back": { "type": "string", "description": "Answer / legal rule (1-1500 chars)." },
+        "citation": { "type": "string", "description": "Section or case citation (0-160 chars)." },
+        "masteryLevel": { "type": "integer", "description": "0=Again, 1=Good, 2=Mastered." },
+        "reviewCount": { "type": "integer", "description": "Cumulative review count." },
+        "aiGenerated": { "type": "boolean", "description": "Whether created by AI flashcard generator." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "subject", "front", "back", "citation", "masteryLevel", "reviewCount", "aiGenerated", "createdAt", "updatedAt"]
+    },
+    "PlannerTaskRecord": {
+      "title": "PlannerTaskRecord",
+      "description": "Interactive study planner target task.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Task title (1-200 chars)." },
+        "subject": { "type": "string", "description": "Legal subject (1-60 chars)." },
+        "dueDateLabel": { "type": "string", "description": "Display schedule label (1-40 chars)." },
+        "priority": { "type": "string", "enum": ["High", "Medium", "Low"] },
+        "targetMinutes": { "type": "integer", "description": "Planned duration in minutes (5-600)." },
+        "completed": { "type": "boolean", "description": "Completion flag." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "title", "subject", "dueDateLabel", "priority", "targetMinutes", "completed", "createdAt", "updatedAt"]
+    },
+    "TestAttemptRecord": {
+      "title": "TestAttemptRecord",
+      "description": "Immutable completed PYQ or AI mock test score for analytics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "paperTitle": { "type": "string", "description": "Name of paper or mock test (1-160 chars)." },
+        "subject": { "type": "string", "description": "Primary subject (1-60 chars)." },
+        "mode": { "type": "string", "enum": ["pyq", "ai_mock"] },
+        "totalQuestions": { "type": "integer", "description": "Total questions (1-100)." },
+        "correctCount": { "type": "integer", "description": "Correct answers (0-totalQuestions)." },
+        "accuracyPercent": { "type": "integer", "description": "Accuracy percentage (0-100)." },
+        "timeSpentSeconds": { "type": "integer", "description": "Elapsed time in seconds (0-18000)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "paperTitle", "subject", "mode", "totalQuestions", "correctCount", "accuracyPercent", "timeSpentSeconds", "createdAt"]
+    },
+    "BookmarkRecord": {
+      "title": "BookmarkRecord",
+      "description": "User bookmark for offline bare act sections or current affairs.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "targetId": { "type": "string", "description": "ID of bookmarked item (1-120 chars)." },
+        "targetType": { "type": "string", "enum": ["section", "affair"] },
+        "title": { "type": "string", "description": "Bookmark title (1-200 chars)." },
+        "subtitle": { "type": "string", "description": "Bookmark subtitle (0-200 chars)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "targetId", "targetType", "title", "subtitle", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "NoteRecord" },
+      "description": "Per-user revision notes created manually or saved from AI bots."
+    },
+    "/users/{userId}/flashcards/{cardId}": {
+      "schema": { "$ref": "FlashcardRecord" },
+      "description": "Per-user flashcard deck with mastery tracking."
+    },
+    "/users/{userId}/planner_tasks/{taskId}": {
+      "schema": { "$ref": "PlannerTaskRecord" },
+      "description": "Per-user interactive study planner tasks."
+    },
+    "/users/{userId}/test_attempts/{attemptId}": {
+      "schema": { "$ref": "TestAttemptRecord" },
+      "description": "Per-user completed mock test and PYQ attempt records."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "BookmarkRecord" },
+      "description": "Per-user saved bare act sections and current affairs bookmarks."
+    }
+  }
+}
