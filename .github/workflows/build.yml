@@ -21,14 +21,14 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Gradle
+            - name: Install Gradle
         run: |
-          wget https://services.gradle.org/distributions/gradle-8.9-bin.zip
-          unzip -q gradle-8.9-bin.zip
+          wget https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
+          unzip -q gradle-9.3.1-bin.zip
 
       - name: Build APK
         run: |
-          ./gradle-8.9/bin/gradle :app:assembleDebug
+          ./gradle-9.3.1/bin/gradle :app:assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
