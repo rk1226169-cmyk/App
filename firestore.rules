@@ -1,0 +1,174 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(value) {
+      return value is timestamp && value <= request.time;
+    }
+
+    // Validation helpers (1:1 parity with Kotlin FirestoreModels.kt)
+    function isValidNote(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 12000 &&
+        data.citation is string && data.citation.size() <= 200 &&
+        data.source is string && data.source in ['manual', 'ai_notes', 'ai_teacher', 'ai_solver'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFlashcard(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+        data.front is string && data.front.size() >= 1 && data.front.size() <= 600 &&
+        data.back is string && data.back.size() >= 1 && data.back.size() <= 1500 &&
+        data.citation is string && data.citation.size() <= 160 &&
+        data.masteryLevel is int && data.masteryLevel >= 0 && data.masteryLevel <= 2 &&
+        data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 100000 &&
+        data.aiGenerated is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPlannerTask(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+        data.dueDateLabel is string && data.dueDateLabel.size() >= 1 && data.dueDateLabel.size() <= 40 &&
+        data.priority is string && data.priority in ['High', 'Medium', 'Low'] &&
+        data.targetMinutes is int && data.targetMinutes >= 5 && data.targetMinutes <= 600 &&
+        data.completed is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTestAttempt(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.paperTitle is string && data.paperTitle.size() >= 1 && data.paperTitle.size() <= 160 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+        data.mode is string && data.mode in ['pyq', 'ai_mock'] &&
+        data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 100 &&
+        data.correctCount is int && data.correctCount >= 0 && data.correctCount <= data.totalQuestions &&
+        data.accuracyPercent is int && data.accuracyPercent >= 0 && data.accuracyPercent <= 100 &&
+        data.timeSpentSeconds is int && data.timeSpentSeconds >= 0 && data.timeSpentSeconds <= 18000 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidBookmark(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 120 &&
+        data.targetType is string && data.targetType in ['section', 'affair'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.subtitle is string && data.subtitle.size() <= 200 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // Per-user isolated subcollections
+    match /users/{userId} {
+      match /notes/{noteId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(noteId);
+        allow create: if isOwner(userId) &&
+          isValidId(noteId) &&
+          incoming().keys().hasAll(['userId', 'title', 'subject', 'content', 'citation', 'source', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'subject', 'content', 'citation', 'source', 'createdAt', 'updatedAt']) &&
+          isValidNote(incoming(), userId);
+        allow update: if isOwner(userId) &&
+          isValidId(noteId) &&
+          isValidNote(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().source == existing().source &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'content', 'citation', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(noteId);
+      }
+
+      match /flashcards/{cardId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(cardId);
+        allow create: if isOwner(userId) &&
+          isValidId(cardId) &&
+          incoming().keys().hasAll(['userId', 'subject', 'front', 'back', 'citation', 'masteryLevel', 'reviewCount', 'aiGenerated', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'subject', 'front', 'back', 'citation', 'masteryLevel', 'reviewCount', 'aiGenerated', 'createdAt', 'updatedAt']) &&
+          isValidFlashcard(incoming(), userId);
+        allow update: if isOwner(userId) &&
+          isValidId(cardId) &&
+          isValidFlashcard(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().aiGenerated == existing().aiGenerated &&
+          incoming().reviewCount >= existing().reviewCount &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['masteryLevel', 'reviewCount', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(cardId);
+      }
+
+      match /planner_tasks/{taskId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(taskId);
+        allow create: if isOwner(userId) &&
+          isValidId(taskId) &&
+          incoming().keys().hasAll(['userId', 'title', 'subject', 'dueDateLabel', 'priority', 'targetMinutes', 'completed', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'subject', 'dueDateLabel', 'priority', 'targetMinutes', 'completed', 'createdAt', 'updatedAt']) &&
+          isValidPlannerTask(incoming(), userId);
+        allow update: if isOwner(userId) &&
+          isValidId(taskId) &&
+          isValidPlannerTask(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'title', 'subject', 'dueDateLabel', 'priority', 'targetMinutes', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(taskId);
+      }
+
+      match /test_attempts/{attemptId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(attemptId);
+        allow create: if isOwner(userId) &&
+          isValidId(attemptId) &&
+          incoming().keys().hasAll(['userId', 'paperTitle', 'subject', 'mode', 'totalQuestions', 'correctCount', 'accuracyPercent', 'timeSpentSeconds', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'paperTitle', 'subject', 'mode', 'totalQuestions', 'correctCount', 'accuracyPercent', 'timeSpentSeconds', 'createdAt']) &&
+          isValidTestAttempt(incoming(), userId);
+        // Test attempts are immutable audit records
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(attemptId);
+      }
+
+      match /bookmarks/{bookmarkId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(bookmarkId);
+        allow create: if isOwner(userId) &&
+          isValidId(bookmarkId) &&
+          incoming().keys().hasAll(['userId', 'targetId', 'targetType', 'title', 'subtitle', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'targetId', 'targetType', 'title', 'subtitle', 'createdAt']) &&
+          isValidBookmark(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(bookmarkId);
+      }
+    }
+  }
+}
